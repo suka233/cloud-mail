@@ -234,7 +234,18 @@ jobs:
           fi
           pnpm exec wrangler d1 execute db -c wrangler-action.toml --remote \
             --command "CREATE INDEX IF NOT EXISTS idx_email_user_create_time ON email(user_id, create_time);"
-          echo "Existing database is ready for v3.5.0."
+          SETTINGS=$(pnpm exec wrangler d1 execute db -c wrangler-action.toml --remote --json \
+            --command "PRAGMA table_info('setting');")
+          jq -e 'type == "array" and all(.[]; .success == true)' <<< "$SETTINGS" >/dev/null
+          for COLUMN in login_verify login_verify_count; do
+            if ! jq -e --arg column "$COLUMN" 'any(.[].results[]; .name == $column)' <<< "$SETTINGS" >/dev/null; then
+              pnpm exec wrangler d1 execute db -c wrangler-action.toml --remote \
+                --command "ALTER TABLE setting ADD COLUMN $COLUMN INTEGER NOT NULL DEFAULT 1;"
+            fi
+          done
+          pnpm exec wrangler d1 execute db -c wrangler-action.toml --remote \
+            --command "UPDATE setting SET auto_refresh = CASE WHEN auto_refresh = 0 THEN 1 ELSE 2 END WHERE auto_refresh NOT IN (1, 2);"
+          echo "Existing database is ready for v3.6.0."
 
       - name: 🚀 开始部署 / Start deployment
         id: deploy
